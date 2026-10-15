@@ -1,0 +1,22 @@
+name: bouncing_call_slider_example
+description: "Example app for the bouncing_call_slider package."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  bouncing_call_slider:
+    path: ../
+  material_ui: ^1.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

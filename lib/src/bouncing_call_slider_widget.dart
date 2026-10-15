@@ -1,33 +1,29 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
+/// A vertical incoming-call slider with an idle bounce animation.
+///
+/// The user drags the call button up to accept or down to decline. Releasing
+/// the button at the end of the track invokes [onAccept] or [onDecline]; the
+/// button then animates back to its resting position. While idle, the button
+/// bounces and wiggles with haptic feedback to draw attention.
+///
+/// Screen-reader users get [acceptText] and [declineText] as custom semantics
+/// actions, so the call can be answered or rejected without dragging.
+///
+/// {@tool snippet}
+/// Basic usage:
+///
+/// ```dart
+/// BouncingCallSlider(
+///   onAccept: () => print('Call accepted'),
+///   onDecline: () => print('Call declined'),
+/// )
+/// ```
+/// {@end-tool}
 class BouncingCallSlider extends StatefulWidget {
-  final VoidCallback onAccept;
-  final VoidCallback onDecline;
-
-  /// Customizable labels
-  final String acceptText;
-  final String declineText;
-
-  /// Style options
-  final TextStyle? textStyle;
-
-  final Color acceptTextColor;
-  final Color declineTextColor;
-  final Color iconColorAccept;
-  final Color iconColorDecline;
-  final Color callBtnBackgroundColor;
-
- /// Icons can be replaced with custom widgets
-  final Widget? acceptIcon;
-  final Widget? declineIcon;
- 
-  /// Dimensions
-  final double height;
-  final double width;
-  final double iconSize;
-  final double buttonSize;
-
+  /// Creates a bouncing call slider.
   const BouncingCallSlider({
     super.key,
     required this.onAccept,
@@ -48,56 +44,126 @@ class BouncingCallSlider extends StatefulWidget {
     this.buttonSize = 70,
   });
 
+  /// Called when the button is released at the top of the track.
+  final VoidCallback onAccept;
+
+  /// Called when the button is released at the bottom of the track.
+  final VoidCallback onDecline;
+
+  /// Label shown above the button; also the screen-reader accept action.
+  final String acceptText;
+
+  /// Label shown below the button; also the screen-reader decline action.
+  final String declineText;
+
+  /// Style for both labels. When null, a 16 px medium-weight style using
+  /// [acceptTextColor] / [declineTextColor] is used.
+  final TextStyle? textStyle;
+
+  /// Color of the accept label when [textStyle] is null.
+  final Color acceptTextColor;
+
+  /// Color of the decline label when [textStyle] is null.
+  final Color declineTextColor;
+
+  /// Color of the default icon while the button is idle.
+  final Color iconColorAccept;
+
+  /// Color reserved for the decline state of the default icon.
+  ///
+  /// While dragging, the default icon is drawn white on a red/green button.
+  final Color iconColorDecline;
+
+  /// Background color of the idle call button. It blends toward green when
+  /// dragged up and toward red when dragged down.
+  final Color callBtnBackgroundColor;
+
+  /// Widget shown inside the button while dragging up. Defaults to
+  /// [Icons.call].
+  final Widget? acceptIcon;
+
+  /// Widget shown inside the button while dragging down. Defaults to
+  /// [Icons.call_end].
+  final Widget? declineIcon;
+
+  /// Total height of the slider track, in logical pixels.
+  ///
+  /// The button can travel 80 % of this upward and 40 % downward.
+  final double height;
+
+  /// Minimum width of the slider's touch area, in logical pixels.
+  final double width;
+
+  /// Size of the default accept/decline icons.
+  final double iconSize;
+
+  /// Diameter of the circular call button.
+  final double buttonSize;
+
   @override
   State<BouncingCallSlider> createState() => _BouncingCallSliderState();
 }
 
 class _BouncingCallSliderState extends State<BouncingCallSlider>
     with TickerProviderStateMixin {
-  double _dragPosition = 0.0;
-  /// final double _dragThreshold = 80.0; /// Min distance required to trigger action
+  static const double _acceptLimitFraction = 0.8;
+  static const double _declineLimitFraction = 0.4;
+  static const double _bounceTop = -20;
+  static const double _bounceTriggerOffset = 19.5;
+  static const double _labelGap = 40;
+  static const double _labelFontSize = 16;
+
+  /// Vertical drag offset of the button; negative is up (accept).
+  double _dragPosition = 0;
   bool _hapticTriggered = false;
   bool _hasTriggeredAtTop = false;
 
-  /// Controllers and animations for reset, bounce, shake, and rotate
-  late AnimationController _resetController;
+  /// Returns the button to rest after a drag.
+  late final AnimationController _resetController;
   late Animation<double> _resetAnimation;
 
-  late AnimationController _bounceController;
-  late Animation<double> _bounceAnimation;
+  /// Idle up/down bounce.
+  late final AnimationController _bounceController;
+  late final Animation<double> _bounceAnimation;
 
-  late AnimationController _rotationController;
-  late Animation<double> _rotationAnimation;
+  /// Wiggle played each time the bounce reaches the top.
+  late final AnimationController _rotationController;
+  late final Animation<double> _rotationAnimation;
 
-  bool isDragging = false;
+  bool get _isDragging => _dragPosition != 0;
+
+  double get _acceptDragLimit => widget.height * _acceptLimitFraction;
+
+  double get _declineDragLimit => widget.height * _declineLimitFraction;
 
   @override
   void initState() {
     super.initState();
 
-    /// Animation to return button to center after drag
     _resetController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 250),
     );
+    _resetAnimation = const AlwaysStoppedAnimation<double>(0);
+    // A single persistent listener; [_animateReset] only swaps the tween.
+    _resetController.addListener(() {
+      setState(() => _dragPosition = _resetAnimation.value);
+    });
 
-    /// Bounce effect for idle call button
     _bounceController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
     )..repeat();
 
-    /// Rotation animation triggered during bounce
     _rotationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 400),
     );
 
-    /// Create bounce animation using easing curves
     _bounceAnimation = TweenSequence<double>([
       TweenSequenceItem(
         tween: Tween<double>(
-          begin: -20,
+          begin: _bounceTop,
           end: 10,
         ).chain(CurveTween(curve: Curves.easeInCubic)),
         weight: 40,
@@ -105,32 +171,33 @@ class _BouncingCallSliderState extends State<BouncingCallSlider>
       TweenSequenceItem(
         tween: Tween<double>(
           begin: 10,
-          end: -20,
+          end: _bounceTop,
         ).chain(CurveTween(curve: Curves.easeOutExpo)),
         weight: 90,
       ),
     ]).animate(_bounceController);
 
-    /// Trigger haptics and rotation when bounce reaches the top
+    // Wiggle and buzz once each time the bounce reaches the top.
     _bounceAnimation.addListener(() {
       final value = _bounceAnimation.value;
-      if (!isDragging && value <= -19.5 && !_hasTriggeredAtTop) {
+      if (!_isDragging &&
+          value <= -_bounceTriggerOffset &&
+          !_hasTriggeredAtTop) {
         _hasTriggeredAtTop = true;
-        _rotationController.forward(from: 0.0);
+        _rotationController.forward(from: 0);
         HapticFeedback.mediumImpact();
       }
-      if (value > -19.5 && _hasTriggeredAtTop) {
+      if (value > -_bounceTriggerOffset && _hasTriggeredAtTop) {
         _hasTriggeredAtTop = false;
       }
     });
 
-    /// Small shake (jitter) animation when bouncing
     _rotationAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.0, end: -0.50), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 0, end: -0.50), weight: 1),
       TweenSequenceItem(tween: Tween(begin: -0.50, end: 0.50), weight: 1),
       TweenSequenceItem(tween: Tween(begin: 0.50, end: -0.30), weight: 1),
       TweenSequenceItem(tween: Tween(begin: -0.30, end: 0.30), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 0.30, end: 0.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 0.30, end: 0), weight: 1),
     ]).animate(_rotationController);
   }
 
@@ -142,211 +209,188 @@ class _BouncingCallSliderState extends State<BouncingCallSlider>
     super.dispose();
   }
 
-  /// When drag ends, check if it passes the threshold to trigger action
-  void _handleDragEnd(DragEndDetails details) {
-    final double acceptDragLimit = widget.height * 0.8;
-    final double declineDragLimit = widget.height * 0.4;
+  void _handleDragStart(DragStartDetails details) {
+    // Grabbing the button mid-reset continues from where it is.
+    _resetController.stop();
+  }
 
-    if (_dragPosition <= -acceptDragLimit + 1) {
+  void _handleDragUpdate(DragUpdateDetails details) {
+    final acceptLimit = _acceptDragLimit;
+    final declineLimit = _declineDragLimit;
+    setState(() {
+      final next = _dragPosition + details.delta.dy;
+      _dragPosition = next < 0
+          ? next.clamp(-acceptLimit, 0)
+          : next.clamp(0, declineLimit);
+    });
+
+    // Buzz once per drag when nearing either end of the track.
+    if (!_hapticTriggered &&
+        (_dragPosition < -acceptLimit * 0.8 - 5 ||
+            _dragPosition > declineLimit * 0.4 + 5)) {
+      HapticFeedback.mediumImpact();
+      _hapticTriggered = true;
+    }
+  }
+
+  /// Fires a callback when the button was released at either end.
+  void _handleDragEnd(DragEndDetails details) {
+    if (_dragPosition <= -_acceptDragLimit + 1) {
       widget.onAccept();
-    } else if (_dragPosition >= declineDragLimit - 1) {
+    } else if (_dragPosition >= _declineDragLimit - 1) {
       widget.onDecline();
     }
     _animateReset();
   }
 
-  /// Animate drag reset to original position
   void _animateReset() {
     _resetAnimation = Tween<double>(
       begin: _dragPosition,
-      end: 0.0,
-    ).animate(_resetController)..addListener(() {
-      setState(() {
-        _dragPosition = _resetAnimation.value;
-      });
-    });
-    _resetController.forward(from: 0.0);
+      end: 0,
+    ).animate(_resetController);
+    _resetController.forward(from: 0);
     _hapticTriggered = false;
+  }
+
+  /// Blends the button toward green (accept) or red (decline).
+  Color _resolveButtonColor() {
+    if (_dragPosition < 0) {
+      final ratio = (-_dragPosition / _acceptDragLimit).clamp(0.0, 1.0);
+      return Color.lerp(widget.callBtnBackgroundColor, Colors.green, ratio)!;
+    }
+    if (_dragPosition > 0) {
+      final ratio = (_dragPosition / _declineDragLimit).clamp(0.0, 1.0);
+      return Color.lerp(widget.callBtnBackgroundColor, Colors.red, ratio)!;
+    }
+    return widget.callBtnBackgroundColor;
+  }
+
+  Widget _resolveIcon() {
+    final iconColor = _isDragging ? Colors.white : widget.iconColorAccept;
+    final defaultAcceptIcon = Icon(
+      Icons.call,
+      color: iconColor,
+      size: widget.iconSize,
+    );
+    if (_dragPosition < 0) return widget.acceptIcon ?? defaultAcceptIcon;
+    if (_dragPosition > 0) {
+      return widget.declineIcon ??
+          Icon(Icons.call_end, color: iconColor, size: widget.iconSize);
+    }
+    return defaultAcceptIcon;
+  }
+
+  TextStyle _labelStyle(Color color) {
+    return widget.textStyle ??
+        TextStyle(
+          color: color,
+          fontWeight: FontWeight.w500,
+          fontSize: _labelFontSize,
+        );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool isAccepting = _dragPosition < 0;
-    final bool isDeclining = _dragPosition > 0;
-    isDragging = _dragPosition != 0;
+    final acceptLimit = _acceptDragLimit;
+    final declineLimit = _declineDragLimit;
 
-    final double acceptDragLimit = widget.height * 0.8;
-    final double declineDragLimit = widget.height * 0.4;
+    final acceptOpacity =
+        (1.0 -
+                (_dragPosition.abs() /
+                    (_dragPosition < 0 ? acceptLimit : declineLimit)))
+            .clamp(0.0, 1.0);
+    final declineOpacity = _dragPosition < 0
+        ? 0.0
+        : (1.0 - (_dragPosition / (declineLimit * 0.6))).clamp(0.0, 1.0);
 
-    /// Used to interpolate color blending based on drag direction and distance
-    final double dragRatio =
-        _dragPosition < 0
-            ? (_dragPosition / acceptDragLimit).clamp(-1.0, 0.0)
-            : (_dragPosition / declineDragLimit).clamp(0.0, 1.0);
-
-    /// Background color changes with drag toward green or red
-    final Color dynamicBtnColor =
-        dragRatio < 0
-            ? Color.lerp(
-              widget.callBtnBackgroundColor,
-              Colors.green,
-              -dragRatio,
-            )!
-            : dragRatio > 0
-            ? Color.lerp(widget.callBtnBackgroundColor, Colors.red, dragRatio)!
-            : widget.callBtnBackgroundColor;
-
-    /// Icon color is white when dragging, otherwise it's themed
-    final Color dynamicIconColor =
-        (isAccepting || isDeclining)
-            ? Colors.white
-            : isAccepting
-            ? widget.iconColorAccept
-            : isDeclining
-            ? widget.iconColorDecline
-            : widget.iconColorAccept;
-
-    /// Default fallback icons
-    final Widget defaultAcceptIcon = Icon(
-      Icons.call,
-      color: dynamicIconColor,
-      size: widget.iconSize,
-    );
-    final Widget defaultDeclineIcon = Icon(
-      Icons.call_end,
-      color: dynamicIconColor,
-      size: widget.iconSize,
-    );
-
-    /// Pick icon based on drag direction
-    final Widget iconWidget =
-        isAccepting
-            ? (widget.acceptIcon ?? defaultAcceptIcon)
-            : isDeclining
-            ? (widget.declineIcon ?? defaultDeclineIcon)
-            : defaultAcceptIcon;
-
-    /// Trigger haptic once per drag beyond threshold
-    if (!_hapticTriggered &&
-        (_dragPosition < -acceptDragLimit * 0.8 - 5 ||
-            _dragPosition > declineDragLimit * 0.4 + 5)) {
-      HapticFeedback.mediumImpact();
-      _hapticTriggered = true;
-    }
-
-    return GestureDetector(
-      onVerticalDragUpdate: (details) {
-        setState(() {
-          _dragPosition += details.delta.dy;
-          _dragPosition =
-              _dragPosition < 0
-                  ? _dragPosition.clamp(-acceptDragLimit, 0)
-                  : _dragPosition.clamp(0, declineDragLimit);
-        });
+    return Semantics(
+      container: true,
+      label: '${widget.acceptText}. ${widget.declineText}',
+      customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+        CustomSemanticsAction(label: widget.acceptText): widget.onAccept,
+        CustomSemanticsAction(label: widget.declineText): widget.onDecline,
       },
-      onVerticalDragEnd: _handleDragEnd,
-      child: SizedBox(
-        height: widget.height,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            ///-------------------------------------------------------------------------
-            ///----------------------------- ANSWER TEXT -------------------------------
-            AnimatedBuilder(
-              animation: _bounceAnimation,
-              builder: (context, child) {
-                final double totalOffset =
-                    isDragging ? _dragPosition : _bounceAnimation.value;
-
-                return Transform.translate(
-                  offset: Offset(0, totalOffset),
-                  child: Column(
-                    children: [
-                      /// Accept label fades with drag amount
-                      AnimatedOpacity(
-                        duration: const Duration(milliseconds: 50),
-                        opacity: (1.0 -
-                                (_dragPosition.abs() /
-                                    (_dragPosition < 0
-                                        ? acceptDragLimit
-                                        : declineDragLimit)))
-                            .clamp(0.0, 1.0),
-                        child: Text(
-                          widget.acceptText,
-                          style:
-                              widget.textStyle ??
-                              TextStyle(
-                                color: widget.acceptTextColor,
-                                fontWeight: FontWeight.w500,
-                                fontSize: 16,
-                              ),
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onVerticalDragStart: _handleDragStart,
+          onVerticalDragUpdate: _handleDragUpdate,
+          onVerticalDragEnd: _handleDragEnd,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: widget.width),
+            child: SizedBox(
+              height: widget.height,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  AnimatedBuilder(
+                    animation: _bounceAnimation,
+                    builder: (context, child) {
+                      final offset = _isDragging
+                          ? _dragPosition
+                          : _bounceAnimation.value;
+                      return Transform.translate(
+                        offset: Offset(0, offset),
+                        child: child,
+                      );
+                    },
+                    child: Column(
+                      children: [
+                        AnimatedOpacity(
+                          duration: const Duration(milliseconds: 50),
+                          opacity: acceptOpacity,
+                          child: Text(
+                            widget.acceptText,
+                            style: _labelStyle(widget.acceptTextColor),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 40),
-
-                      ///-------------------------------------------------------------------------
-                      ///----------------------------- CALL BUTTON -------------------------------
-
-                      /// Call button with bounce, shake, and rotation
-                      Container(
-                        height: widget.buttonSize,
-                        width: widget.buttonSize,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: dynamicBtnColor,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.1),
-                              blurRadius: 5,
-                              spreadRadius: 0.1,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.all(4),
-                        child: AnimatedBuilder(
-                          animation: Listenable.merge([_rotationAnimation]),
-                          builder: (context, child) {
-                            return Transform.rotate(
-                              angle:
-                                  isDragging ? 0.0 : _rotationAnimation.value,
-                              child: child,
-                            );
-                          },
-                          child: iconWidget,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-
-            ///--------------------------------------------------------------------------
-            ///----------------------------- DECLINE TEXT -------------------------------
-
-            /// Bottom: Decline label with fade out
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 50),
-              opacity:
-                  _dragPosition < 0
-                      ? 0.0
-                      : (1.0 - (_dragPosition / (declineDragLimit * 0.6)))
-                          .clamp(0.0, 1.0),
-
-              child: Text(
-                widget.declineText,
-                style:
-                    widget.textStyle ??
-                    TextStyle(
-                      color: widget.declineTextColor,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 16,
+                        const SizedBox(height: _labelGap),
+                        _buildButton(),
+                      ],
                     ),
+                  ),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 50),
+                    opacity: declineOpacity,
+                    child: Text(
+                      widget.declineText,
+                      style: _labelStyle(widget.declineTextColor),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildButton() {
+    return Container(
+      height: widget.buttonSize,
+      width: widget.buttonSize,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: _resolveButtonColor(),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 5,
+            spreadRadius: 0.1,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(4),
+      child: AnimatedBuilder(
+        animation: _rotationAnimation,
+        builder: (context, child) {
+          return Transform.rotate(
+            angle: _isDragging ? 0 : _rotationAnimation.value,
+            child: child,
+          );
+        },
+        child: _resolveIcon(),
       ),
     );
   }

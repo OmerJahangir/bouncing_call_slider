@@ -1,7 +1,8 @@
 name: bouncing_call_slider
 description: A customizable Flutter widget that mimics an incoming call slider with bounce animation, swipe-to-accept or decline, and haptic feedback. Ideal for call UI.
-version: 1.1.1
+version: 2.0.0
 repository: https://github.com/OmerJahangir/bouncing_call_slider
+homepage: https://github.com/OmerJahangir/bouncing_call_slider
 issue_tracker: https://github.com/OmerJahangir/bouncing_call_slider/issues
 
 topics:
@@ -20,12 +21,13 @@ platforms:
   windows:
 
 environment:
-  sdk: ">=3.0.0 <4.0.0"
-  flutter: ">=3.0.0"
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.7.0
 
 dev_dependencies:
   flutter_test:
