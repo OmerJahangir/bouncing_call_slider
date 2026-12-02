@@ -1,3 +1,11 @@
+## [2.0.1] - 2026-12-02
+
+### Changed
+- Verified on Flutter 3.50 / Dart 3.14; no code changes were needed.
+- Example app now uses `material_ui` 1.12.
+- Tests: silenced the deprecation notice for the intentional SDK Material
+  import used to check apps that have not migrated to `material_ui`.
+
 ## [2.0.0] - 2026-10-15
 
 ### Breaking

@@ -1,4 +1,7 @@
 import 'package:bouncing_call_slider/bouncing_call_slider.dart';
+// The SDK Material library is used on purpose, to test apps that have not
+// migrated to material_ui yet.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' as sdk;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';

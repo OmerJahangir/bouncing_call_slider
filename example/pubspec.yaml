@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   bouncing_call_slider:
     path: ../
-  material_ui: ^1.7.0
+  material_ui: ^1.12.0
 
 dev_dependencies:
   flutter_test:
